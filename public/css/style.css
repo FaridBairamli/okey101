@@ -752,26 +752,134 @@ body {
 .hud-open-tag.opened { background: #1f9d60; color: #fff; }
 .hud-open-tag.closed { background: rgba(255, 255, 255, 0.12); color: #ccc; }
 
-.timer-bar-wrap {
+.seat-hud.clickable-hud {
+  cursor: pointer;
+}
+
+.seat-hud.clickable-hud:hover {
+  border-color: var(--gold);
+  background: rgba(45, 25, 16, 0.94);
+}
+
+/* Circular Countdown Timer with seconds in center */
+.timer-circle-wrap {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.timer-svg {
+  width: 38px;
+  height: 38px;
+  transform: rotate(-90deg);
+}
+
+.timer-bg {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.16);
+  stroke-width: 3.2;
+}
+
+.timer-fg {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.2s linear, stroke 0.2s;
+}
+
+.timer-fg.low {
+  stroke: #ff5252;
+}
+
+.timer-sec {
   position: absolute;
-  left: 4px;
-  right: 4px;
-  bottom: 2px;
-  height: 3px;
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 2px;
-  overflow: hidden;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #fff;
+  line-height: 1;
 }
 
-.timer-bar-fill {
-  height: 100%;
-  background: var(--gold);
-  width: 100%;
-  transition: width 0.25s linear;
+.timer-sec.low {
+  color: #ff8a80;
 }
 
-.timer-bar-fill.low {
-  background: #ff5252;
+/* Chat Speech Pop-up Bubble beside player's name */
+.chat-bubble {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 10px);
+  transform: translateY(-50%);
+  background: #fffdf7;
+  color: #1f140d;
+  border: 2px solid var(--gold);
+  padding: 6px 12px;
+  border-radius: 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  max-width: 220px;
+  word-wrap: break-word;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.48);
+  z-index: 55;
+  animation: popChat 0.2s ease-out;
+  pointer-events: none;
+}
+
+.chat-bubble::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-width: 6px 8px 6px 0;
+  border-style: solid;
+  border-color: transparent var(--gold) transparent transparent;
+}
+
+/* Flip bubble to left side for Right-seat player so it stays inside the screen */
+.seat-right .chat-bubble {
+  left: auto;
+  right: calc(100% + 10px);
+}
+
+.seat-right .chat-bubble::before {
+  left: auto;
+  right: -8px;
+  border-width: 6px 0 6px 8px;
+  border-color: transparent transparent transparent var(--gold);
+}
+
+@keyframes popChat {
+  from { opacity: 0; transform: translateY(-50%) scale(0.85); }
+  to { opacity: 1; transform: translateY(-50%) scale(1); }
+}
+
+/* Host Player Action Popover (Mute / Kick / Take Bot Seat) */
+.player-popover {
+  position: fixed;
+  min-width: 185px;
+  background: linear-gradient(180deg, #3f2214 0%, #24120a 100%);
+  border: 2px solid var(--gold);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+  z-index: 95;
+}
+
+.popover-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--gold);
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .reaction-bubble {
@@ -1246,15 +1354,31 @@ body {
   border-radius: 10px;
   padding: 8px 10px;
   box-shadow: inset 0 3px 10px rgba(0, 0, 0, 0.45);
-  max-width: 820px;
+  max-width: 960px;
   margin: 0 auto;
+  overflow-x: auto;
 }
 
 .rack-row {
   display: grid;
-  grid-template-columns: repeat(15, 1fr);
+  grid-template-columns: repeat(17, minmax(44px, 1fr));
   gap: 4px;
   min-height: 66px;
+}
+
+.rack-overflow-wrap {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 2px dashed rgba(229, 184, 75, 0.45);
+}
+
+.rack-overflow-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  margin-bottom: 4px;
 }
 
 .rack-divider {
@@ -1439,9 +1563,178 @@ body {
 .score-neg { color: #69f0ae; font-weight: 700; }
 .score-pos { color: #ffab91; font-weight: 700; }
 
+.scoreboard-two-sectors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.score-sector {
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(229, 184, 75, 0.3);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.score-sector-title {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  margin-bottom: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
 .modal-footer {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
   margin-top: 18px;
+}
+
+/* === MOBILE & TABLET RESPONSIVE UI === */
+@media (max-width: 960px) {
+  .rooms-grid,
+  .lobby-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .lobby-view {
+    padding: 14px 12px 24px;
+  }
+
+  .topbar {
+    height: auto;
+    min-height: 48px;
+    padding: 6px 10px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .game-meta {
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+
+  .game-view {
+    height: auto;
+    min-height: calc(100vh - 52px);
+    padding: 6px;
+    gap: 6px;
+  }
+
+  .table-felt {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto auto;
+    min-height: 420px;
+    border-width: 5px;
+    border-radius: 14px;
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .seat-top,
+  .seat-left,
+  .seat-right {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: stretch;
+    min-width: 0;
+  }
+
+  .table-center-stage {
+    grid-column: 1;
+    grid-row: auto;
+    min-height: 170px;
+  }
+
+  .bottom-hud-row {
+    grid-column: 1;
+    grid-row: auto;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .corner-discard {
+    position: static;
+    display: inline-flex;
+  }
+
+  .corner-tl,
+  .corner-tr {
+    display: none;
+  }
+
+  .corner-bl,
+  .corner-br {
+    position: absolute;
+    bottom: 62px;
+    z-index: 8;
+  }
+
+  .corner-bl { left: 8px; }
+  .corner-br { right: 8px; }
+
+  .discard-pile-card {
+    width: 44px;
+    height: 60px;
+  }
+
+  .okey-tile {
+    width: 38px;
+    height: 54px;
+  }
+
+  .tile-num {
+    font-size: 1.15rem;
+  }
+
+  .rack-row {
+    grid-template-columns: repeat(17, 40px);
+    min-height: 58px;
+  }
+
+  .rack-slot {
+    height: 58px;
+  }
+
+  .scoreboard-two-sectors {
+    grid-template-columns: 1fr;
+  }
+
+  .chat-drawer {
+    width: 100%;
+    max-width: 340px;
+  }
+}
+
+@media (max-width: 640px) {
+  .lobby-seats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .rack-section {
+    padding: 6px 8px;
+  }
+
+  .rack-toolbar {
+    gap: 6px;
+  }
+
+  .btn-sm {
+    padding: 6px 8px;
+    font-size: 0.76rem;
+  }
+
+  .chat-bubble {
+    left: 50%;
+    top: -36px;
+    transform: translateX(-50%);
+  }
+
+  .chat-bubble::before {
+    display: none;
+  }
 }

@@ -286,6 +286,10 @@
         <div class="rack-row" id="rack-row-0"></div>
         <div class="rack-divider"></div>
         <div class="rack-row" id="rack-row-1"></div>
+        <div id="rack-row-2-wrap" class="rack-overflow-wrap hidden">
+          <div class="rack-overflow-label" data-i18n="overflowRowLabel"></div>
+          <div class="rack-row" id="rack-row-2"></div>
+        </div>
       </div>
     </section>
 
@@ -304,6 +308,9 @@
       <button type="submit" class="btn btn-sm btn-gold" data-i18n="send"></button>
     </form>
   </aside>
+
+  <!-- HOST PLAYER ACTION POPOVER (Mute / Kick / Take Bot Seat) -->
+  <div id="player-action-popover" class="player-popover hidden"></div>
 
   <!-- SCOREBOARD / ROUND-END MODAL (Q40) -->
   <div id="scoreboard-modal" class="modal-backdrop hidden">

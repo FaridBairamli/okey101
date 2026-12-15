@@ -95,6 +95,7 @@ class Room {
     this.game = new Okey101Game({ teamMode: 'tekli', totalRounds: 5, turnSeconds: 30 });
     this.seats = [null, null, null, null];
     this.spectators = new Map(); // token -> { token, name, avatar, connected, socketId }
+    this.mutedTokens = new Set(); // tokens muted by host
     this.chatHistory = [];
 
     this.hostToken = null;
@@ -215,7 +216,8 @@ class Room {
               avatar: s.avatar,
               isBot: s.isBot,
               connected: s.connected,
-              isHost: s.token === this.hostToken
+              isHost: s.token === this.hostToken,
+              isMuted: this.mutedTokens.has(s.token)
             }
           : null
       ),
@@ -229,7 +231,7 @@ class Room {
       lanUrls: IS_CLOUD ? [] : getLanUrls(activePort, !IS_CLOUD),
       isCloud: IS_CLOUD,
       port: activePort,
-      turnDeadline: this.turnDeadline,
+      turnRemainingMs: this.turnDeadline ? Math.max(0, this.turnDeadline - Date.now()) : null,
       pausedRemainingMs: this.pausedRemainingMs
     };
   }
@@ -400,9 +402,13 @@ function joinRoomInternal(socket, room, token, name, avatar) {
   } else {
     let seated = false;
     if (room.game.status === 'lobby') {
-      const emptyIdx = room.seats.findIndex(s => s === null);
-      if (emptyIdx !== -1) {
-        room.seats[emptyIdx] = {
+      // First try empty seat, then replace a bot seat so joining humans can always sit!
+      let targetIdx = room.seats.findIndex(s => s === null);
+      if (targetIdx === -1) {
+        targetIdx = room.seats.findIndex(s => s && s.isBot);
+      }
+      if (targetIdx !== -1) {
+        room.seats[targetIdx] = {
           token,
           name,
           avatar,
@@ -584,8 +590,18 @@ wss.on('connection', socket => {
 
   socket.on('select_seat', ({ seatIndex }) => {
     const { sess, room } = getRoomForSocket(socket);
-    if (!room || room.game.status !== 'lobby') return;
-    if (seatIndex < 0 || seatIndex > 3 || room.seats[seatIndex] !== null) return;
+    if (!room) return;
+    if (seatIndex < 0 || seatIndex > 3) return;
+    const targetOcc = room.seats[seatIndex];
+
+    // Allow sitting on an empty seat (in lobby) OR taking over a Bot's chair (in lobby or mid-game!)
+    const canTakeBot = targetOcc && targetOcc.isBot;
+    if (room.game.status === 'lobby') {
+      if (targetOcc !== null && !canTakeBot) return;
+    } else {
+      // Mid-game: only spectators can take over a bot's chair
+      if (!canTakeBot || room.findSeatByToken(sess.token) !== -1) return;
+    }
 
     const currentSeat = room.findSeatByToken(sess.token);
     let profile = null;
@@ -606,8 +622,29 @@ wss.on('connection', socket => {
       connected: true,
       socketId: socket.id
     };
+
+    // If took over a bot mid-game on that bot's turn, switch from bot timer to human turn timer
+    if (room.game.status === 'playing' && room.game.currentTurn === seatIndex) {
+      room.scheduleTurnAndBots();
+    }
+
     room.broadcastState();
     broadcastRoomsList();
+  });
+
+  socket.on('toggle_mute_player', ({ seatIndex }) => {
+    const { sess, room } = getRoomForSocket(socket);
+    if (!room || sess.token !== room.hostToken) return;
+    if (seatIndex < 0 || seatIndex > 3) return;
+    const target = room.seats[seatIndex];
+    if (!target || target.isBot || target.token === room.hostToken) return;
+
+    if (room.mutedTokens.has(target.token)) {
+      room.mutedTokens.delete(target.token);
+    } else {
+      room.mutedTokens.add(target.token);
+    }
+    room.broadcastState();
   });
 
   socket.on('become_spectator', () => {
@@ -910,6 +947,9 @@ wss.on('connection', socket => {
   socket.on('chat_message', ({ text }) => {
     const { sess, room } = getRoomForSocket(socket);
     if (!room) return;
+    if (room.mutedTokens.has(sess.token)) {
+      return socket.emitEvent('action_error', { error: 'you_are_muted' });
+    }
     const clean = String(text || '').trim().slice(0, 200);
     if (!clean) return;
     const sIdx = room.findSeatByToken(sess.token);
@@ -932,6 +972,9 @@ wss.on('connection', socket => {
   socket.on('send_reaction', ({ emoji, phraseKey }) => {
     const { sess, room } = getRoomForSocket(socket);
     if (!room) return;
+    if (room.mutedTokens.has(sess.token)) {
+      return socket.emitEvent('action_error', { error: 'you_are_muted' });
+    }
     const sIdx = room.findSeatByToken(sess.token);
     const sender = sIdx !== -1 ? room.seats[sIdx] : room.spectators.get(sess.token);
     if (!sender) return;

@@ -1,6 +1,7 @@
 window.RackManager = (() => {
-  const SLOTS_PER_ROW = 15;
-  const TOTAL_SLOTS = 30;
+  const SLOTS_PER_ROW = 17;
+  const ROWS = 3; // 2 main wooden rows + 1 virtual overflow row (only shown when non-empty)
+  const TOTAL_SLOTS = SLOTS_PER_ROW * ROWS;
   const COLORS = ['red', 'black', 'blue', 'yellow'];
 
   let slots = new Array(TOTAL_SLOTS).fill(null); // tile object or null
@@ -113,10 +114,23 @@ window.RackManager = (() => {
       for (let i = half; i < newTiles.length; i++) slots[SLOTS_PER_ROW + (i - half)] = newTiles[i];
     } else {
       for (const tile of newTiles) {
-        // Put newly drawn tile in first empty slot in row 2, then row 1
+        // Put newly drawn tile in an isolated empty slot (preferring row 1 right side, then row 0, then row 2)
+        // Try to keep a 1-slot gap from existing combos when possible
         let target = -1;
-        for (let i = SLOTS_PER_ROW; i < TOTAL_SLOTS; i++) {
-          if (!slots[i]) { target = i; break; }
+        for (let r = 1; r >= 0 && target === -1; r--) {
+          const rStart = r * SLOTS_PER_ROW;
+          const rEnd = rStart + SLOTS_PER_ROW;
+          for (let i = rEnd - 1; i >= rStart; i--) {
+            if (!slots[i] && (i === rStart || !slots[i - 1]) && (i === rEnd - 1 || !slots[i + 1])) {
+              target = i;
+              break;
+            }
+          }
+        }
+        if (target === -1) {
+          for (let i = SLOTS_PER_ROW; i < TOTAL_SLOTS; i++) {
+            if (!slots[i]) { target = i; break; }
+          }
         }
         if (target === -1) {
           for (let i = 0; i < SLOTS_PER_ROW; i++) {
@@ -164,7 +178,7 @@ window.RackManager = (() => {
     const validPairSlotIndices = new Set();
     let seriTotal = 0;
 
-    for (let row = 0; row < 2; row++) {
+    for (let row = 0; row < ROWS; row++) {
       const start = row * SLOTS_PER_ROW;
       const end = start + SLOTS_PER_ROW;
       let runStart = -1;
@@ -219,61 +233,64 @@ window.RackManager = (() => {
   }
 
   /**
-   * Place an array of tile groups onto the 2x15 rack with 1-slot gaps between groups.
+   * Place tile groups onto the 2x17 wooden rack (+ virtual 3rd overflow row if needed)
+   * with GUARANTEED 1-slot empty gaps between every group and leftovers so combos NEVER break!
    */
   function layoutGroupsOnRack(groups, leftovers) {
     const newSlots = new Array(TOTAL_SLOTS).fill(null);
     let row = 0;
     let col = 0;
 
+    function advanceRow() {
+      row++;
+      col = 0;
+    }
+
     function placeGroup(tiles) {
       if (col > 0 && col + tiles.length > SLOTS_PER_ROW) {
-        if (row === 0) {
-          row = 1;
-          col = 0;
-        }
+        if (row < ROWS - 1) advanceRow();
       }
       for (const t of tiles) {
-        if (row === 0 && col >= SLOTS_PER_ROW) {
-          row = 1;
-          col = 0;
-        }
-        if (row < 2 && col < SLOTS_PER_ROW) {
+        if (col >= SLOTS_PER_ROW && row < ROWS - 1) advanceRow();
+        if (row < ROWS && col < SLOTS_PER_ROW) {
           newSlots[row * SLOTS_PER_ROW + col] = t;
           col++;
         }
       }
-      // Leave 1 empty gap after each group
-      if (col < SLOTS_PER_ROW) col++;
+      // Guarantee 1 empty gap slot after every combo group
+      col++;
+      if (col >= SLOTS_PER_ROW && row < ROWS - 1) {
+        advanceRow();
+      }
     }
 
     for (const g of groups) {
       placeGroup(g);
     }
 
-    // Place leftovers at the end (preferably row 1 right side or after a gap)
+    // Place leftovers strictly after a gap (or on next row / virtual overflow row)
     if (leftovers.length > 0) {
-      if (row === 0 && col + leftovers.length > SLOTS_PER_ROW) {
-        row = 1;
-        col = 0;
+      if (col > 0 && col + leftovers.length > SLOTS_PER_ROW && row < ROWS - 1) {
+        advanceRow();
       }
       for (const t of leftovers) {
-        if (row === 0 && col >= SLOTS_PER_ROW) {
-          row = 1;
-          col = 0;
-        }
-        if (row < 2 && col < SLOTS_PER_ROW) {
+        if (col >= SLOTS_PER_ROW && row < ROWS - 1) advanceRow();
+        if (row < ROWS && col < SLOTS_PER_ROW) {
           newSlots[row * SLOTS_PER_ROW + col] = t;
           col++;
-        } else {
-          // Overflow fallback: fill any empty slot
-          const empty = newSlots.findIndex(x => x === null);
-          if (empty !== -1) newSlots[empty] = t;
         }
       }
     }
 
     slots = newSlots;
+  }
+
+  function hasOverflowTiles() {
+    const start = 2 * SLOTS_PER_ROW;
+    for (let i = start; i < TOTAL_SLOTS; i++) {
+      if (slots[i]) return true;
+    }
+    return false;
   }
 
   /**
@@ -416,12 +433,14 @@ window.RackManager = (() => {
 
   return {
     SLOTS_PER_ROW,
+    ROWS,
     TOTAL_SLOTS,
     isOkeyTile,
     getEffective,
     syncHand,
     clearRack,
     getSlots,
+    hasOverflowTiles,
     moveTile,
     analyzeRack,
     autoSortSeri,

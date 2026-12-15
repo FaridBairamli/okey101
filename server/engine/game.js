@@ -38,6 +38,8 @@ class Okey101Game {
     this.discards = [[], [], [], []];
     this.opened = [false, false, false, false];
     this.openType = [null, null, null, null]; // 'seri' | 'cift' | null
+    this.openedPoints = [0, 0, 0, 0];
+    this.openedPairCounts = [0, 0, 0, 0];
     this.roundPenalties = [0, 0, 0, 0];
     this.penaltyLog = [];
     this.tableMelds = []; // { id, ownerSeat, type: 'set'|'run'|'pair', points, assignedTiles }
@@ -91,6 +93,8 @@ class Okey101Game {
     this.discards = [[], [], [], []];
     this.opened = [false, false, false, false];
     this.openType = [null, null, null, null];
+    this.openedPoints = [0, 0, 0, 0];
+    this.openedPairCounts = [0, 0, 0, 0];
     this.roundPenalties = [0, 0, 0, 0];
     this.penaltyLog = [];
     this.tableMelds = [];
@@ -125,6 +129,8 @@ class Okey101Game {
       hand: this.hands[seat].map(t => ({ ...t })),
       opened: this.opened[seat],
       openType: this.openType[seat],
+      openedPoints: this.openedPoints[seat],
+      openedPairCounts: this.openedPairCounts[seat],
       tableMelds: JSON.parse(JSON.stringify(this.tableMelds)),
       nextMeldId: this.nextMeldId
     };
@@ -204,6 +210,8 @@ class Okey101Game {
       this.hands[seat] = this.turnSnapshot.hand.map(t => ({ ...t }));
       this.opened[seat] = this.turnSnapshot.opened;
       this.openType[seat] = this.turnSnapshot.openType;
+      this.openedPoints[seat] = this.turnSnapshot.openedPoints;
+      this.openedPairCounts[seat] = this.turnSnapshot.openedPairCounts;
       this.tableMelds = JSON.parse(JSON.stringify(this.turnSnapshot.tableMelds));
       this.nextMeldId = this.turnSnapshot.nextMeldId;
     }
@@ -292,6 +300,10 @@ class Okey101Game {
     if (!this.opened[seat]) {
       this.opened[seat] = true;
       this.openType[seat] = mode;
+    }
+    this.openedPoints[seat] += totalPoints;
+    if (mode === 'cift') {
+      this.openedPairCounts[seat] += validatedMelds.length;
     }
 
     const createdMelds = [];
@@ -498,6 +510,8 @@ class Okey101Game {
     this.hands[seat] = this.turnSnapshot.hand.map(t => ({ ...t }));
     this.opened[seat] = this.turnSnapshot.opened;
     this.openType[seat] = this.turnSnapshot.openType;
+    this.openedPoints[seat] = this.turnSnapshot.openedPoints;
+    this.openedPairCounts[seat] = this.turnSnapshot.openedPairCounts;
     this.tableMelds = JSON.parse(JSON.stringify(this.turnSnapshot.tableMelds));
     this.nextMeldId = this.turnSnapshot.nextMeldId;
     this.lastAction = { type: 'undo_turn', seat };
@@ -707,6 +721,8 @@ class Okey101Game {
       allHands: revealAllHands ? this.hands.map(h => h.slice()) : null,
       opened: this.opened.slice(),
       openType: this.openType.slice(),
+      openedPoints: this.openedPoints.slice(),
+      openedPairCounts: this.openedPairCounts.slice(),
       roundPenalties: this.roundPenalties.slice(),
       tableMelds: this.tableMelds,
       currentTurn: this.currentTurn,

@@ -24,6 +24,7 @@
   let lastKnownRound = 0;
   let lastKnownTurn = -1;
   let unreadChat = 0;
+  let localTurnDeadline = null;
   let timerTickInterval = null;
 
   const urlParams = new URLSearchParams(location.search);
@@ -117,6 +118,12 @@
     if (event === 'state_update') {
       const prevStatus = appState?.game?.status;
       appState = data;
+      // Compute local deadline from server-sent relative remaining ms (eliminates clock skew!)
+      if (typeof data.lobby?.turnRemainingMs === 'number' && !data.game?.paused) {
+        localTurnDeadline = Date.now() + data.lobby.turnRemainingMs;
+      } else {
+        localTurnDeadline = null;
+      }
       if (data.lobby?.roomId && history.replaceState) {
         const expected = `?room=${data.lobby.roomId}`;
         if (location.search !== expected) {
@@ -197,6 +204,7 @@
 
     if (event === 'chat_message') {
       appendChatMessage(data);
+      showChatBubble(data);
       if (elChatDrawer.classList.contains('hidden')) {
         unreadChat++;
         elChatUnread.classList.remove('hidden');
@@ -437,12 +445,22 @@
           botBtn.onclick = () => sendEvent('add_bot', { seatIndex: idx });
           actions.appendChild(botBtn);
         }
-      } else if (me.isHost && occ.isBot) {
-        const rmBtn = document.createElement('button');
-        rmBtn.className = 'btn btn-xs btn-danger-outline';
-        rmBtn.textContent = I18N.t('removeBot');
-        rmBtn.onclick = () => sendEvent('remove_bot', { seatIndex: idx });
-        actions.appendChild(rmBtn);
+      } else if (occ.isBot) {
+        // Any human can take a bot's chair (replacing & disabling the bot)
+        if (me.seat !== idx) {
+          const takeBtn = document.createElement('button');
+          takeBtn.className = 'btn btn-xs btn-emerald';
+          takeBtn.textContent = I18N.t('takeBotSeat');
+          takeBtn.onclick = () => sendEvent('select_seat', { seatIndex: idx });
+          actions.appendChild(takeBtn);
+        }
+        if (me.isHost) {
+          const rmBtn = document.createElement('button');
+          rmBtn.className = 'btn btn-xs btn-danger-outline';
+          rmBtn.textContent = I18N.t('removeBot');
+          rmBtn.onclick = () => sendEvent('remove_bot', { seatIndex: idx });
+          actions.appendChild(rmBtn);
+        }
       } else if (me.isHost && !occ.isHost) {
         const kickBtn = document.createElement('button');
         kickBtn.className = 'btn btn-xs btn-danger-outline';
@@ -538,7 +556,7 @@
     document.getElementById('btn-back-lobby').textContent = I18N.t('backToLobby');
     document.getElementById('paused-overlay').classList.toggle('hidden', !game.paused);
 
-    // Render 4 Player HUDs
+    // Render 4 Player HUDs (with opened points badge, circular timer, and host/spectator click menu)
     for (let absSeat = 0; absSeat < 4; absSeat++) {
       const relPos = getRelPos(absSeat, viewerSeat);
       const hudEl = document.getElementById(`hud-pos-${relPos}`);
@@ -546,22 +564,46 @@
       const isActive = game.status === 'playing' && game.currentTurn === absSeat;
       hudEl.classList.toggle('active-turn', isActive);
 
-      const openText = game.opened[absSeat]
-        ? game.openType[absSeat] === 'cift'
-          ? I18N.t('openedCift')
-          : I18N.t('openedSeri')
-        : I18N.t('notOpened');
+      const openedPts = (game.openedPoints && game.openedPoints[absSeat]) || 0;
+      const openedPairs = (game.openedPairCounts && game.openedPairCounts[absSeat]) || 0;
+      let openText = I18N.t('notOpened');
+      if (game.opened[absSeat]) {
+        openText =
+          game.openType[absSeat] === 'cift'
+            ? `${I18N.t('openedCift')} (${openedPairs})`
+            : `${I18N.t('openedSeri')} (${openedPts})`;
+      }
       const openCls = game.opened[absSeat] ? 'opened' : 'closed';
       const teamBadge =
         game.settings.teamMode === 'esli'
           ? `<span class="team-tag ${absSeat % 2 === 0 ? 'team-a' : 'team-b'}">${absSeat % 2 === 0 ? 'A' : 'B'}</span>`
           : '';
+      const mutedIcon = occ?.isMuted ? ' <span title="Muted">🔇</span>' : '';
+
+      const canOpenMenu =
+        (me.isHost && occ && !occ.isHost) ||
+        (me.isSpectator && occ && occ.isBot);
+      hudEl.classList.toggle('clickable-hud', Boolean(canOpenMenu));
+
+      const timerCircleHtml =
+        isActive && game.settings.turnSeconds > 0
+          ? `<div class="timer-circle-wrap" title="Turn timer">
+               <svg class="timer-svg" viewBox="0 0 36 36">
+                 <circle class="timer-bg" cx="18" cy="18" r="15.5"></circle>
+                 <circle class="timer-fg" id="active-timer-ring" cx="18" cy="18" r="15.5" stroke-dasharray="97.4" stroke-dashoffset="0"></circle>
+               </svg>
+               <span class="timer-sec" id="active-timer-sec">${game.settings.turnSeconds}</span>
+             </div>`
+          : '';
+
+      // Preserve any active speech/reaction bubbles while updating inner HUD
+      const existingBubbles = Array.from(hudEl.querySelectorAll('.reaction-bubble, .chat-bubble'));
 
       hudEl.innerHTML = `
         <div class="hud-avatar">${AVATAR_EMOJI[occ?.avatar] || '☕'}</div>
         <div class="hud-info">
           <div class="hud-name-row">
-            <span>${escapeHtml(occ?.name || `Seat ${absSeat + 1}`)}</span>
+            <span>${escapeHtml(occ?.name || `Seat ${absSeat + 1}`)}${mutedIcon}</span>
             ${teamBadge}
           </div>
           <div class="hud-sub-row">
@@ -570,8 +612,16 @@
             <span>★ ${game.totalScores[absSeat]}</span>
           </div>
         </div>
-        ${isActive && game.settings.turnSeconds > 0 ? `<div class="timer-bar-wrap"><div class="timer-bar-fill" id="active-timer-fill"></div></div>` : ''}
+        ${timerCircleHtml}
       `;
+
+      existingBubbles.forEach(b => hudEl.appendChild(b));
+
+      hudEl.onclick = ev => {
+        if (!canOpenMenu) return;
+        ev.stopPropagation();
+        openPlayerActionPopover(hudEl, absSeat, occ, me);
+      };
     }
 
     // Center Indicator & Okey Badge (Q35)
@@ -765,12 +815,17 @@
     btnReturnDiscard.classList.toggle('hidden', !canPlay || !hasPickedDiscard);
     btnDiscardSel.classList.toggle('hidden', !canPlay || selectedSlotIdx === null || !slots[selectedSlotIdx]);
 
-    // Render 2x15 slots
-    for (let row = 0; row < 2; row++) {
+    // Render 2x17 main wooden rack rows + conditional virtual 3rd overflow row
+    const cols = RackManager.SLOTS_PER_ROW;
+    const hasOverflow = RackManager.hasOverflowTiles();
+    document.getElementById('rack-row-2-wrap').classList.toggle('hidden', !hasOverflow);
+
+    for (let row = 0; row < RackManager.ROWS; row++) {
+      if (row === 2 && !hasOverflow) continue;
       const rowEl = document.getElementById(`rack-row-${row}`);
       rowEl.innerHTML = '';
-      for (let col = 0; col < 15; col++) {
-        const idx = row * 15 + col;
+      for (let col = 0; col < cols; col++) {
+        const idx = row * cols + col;
         const slotEl = document.createElement('div');
         slotEl.className = 'rack-slot';
         slotEl.dataset.slot = idx;
@@ -927,47 +982,71 @@
       teamWrap.classList.add('hidden');
     }
 
-    // Build table
-    let rowsHtml = '';
-    for (let s = 0; s < 4; s++) {
+    // Two-sector Ranked Scoreboard (Lowest score = #1 in Okey 101!)
+    const playersData = [0, 1, 2, 3].map(s => {
       const occ = lobby.seats[s];
       const detail = summary ? summary.handDetails[s] : null;
-      const isWinner = summary && summary.winnerSeat === s;
-      const statusStr = game.opened[s]
-        ? game.openType[s] === 'cift'
-          ? I18N.t('openedCift')
-          : I18N.t('openedSeri')
-        : I18N.t('notOpened');
+      return {
+        seat: s,
+        name: occ?.name || `Seat ${s + 1}`,
+        avatar: AVATAR_EMOJI[occ?.avatar] || '☕',
+        isWinner: summary && summary.winnerSeat === s,
+        opened: game.opened[s],
+        openType: game.openType[s],
+        roundTotal: detail ? detail.roundTotal : game.roundPenalties[s],
+        inRoundPenalties: detail ? detail.inRoundPenalties : game.roundPenalties[s],
+        totalScore: game.totalScores[s],
+        hasDetail: Boolean(detail)
+      };
+    });
 
-      const rTotal = detail ? detail.roundTotal : 0;
-      const rCls = rTotal < 0 ? 'score-neg' : rTotal > 0 ? 'score-pos' : '';
+    // Sort ascending: lowest score (e.g. -202, -101) ranks #1!
+    const byRound = playersData.slice().sort((a, b) => a.roundTotal - b.roundTotal);
+    const byTotal = playersData.slice().sort((a, b) => a.totalScore - b.totalScore);
 
-      rowsHtml += `
-        <tr class="${isWinner ? 'winner-row' : ''}">
-          <td>${AVATAR_EMOJI[occ?.avatar] || '☕'} ${escapeHtml(occ?.name || `Seat ${s + 1}`)}</td>
-          <td>${statusStr}</td>
-          <td>${detail ? detail.handPenalty + detail.bonus : '-'}</td>
-          <td>${detail ? detail.inRoundPenalties : game.roundPenalties[s]}</td>
-          <td class="${rCls}">${detail ? (rTotal > 0 ? '+' + rTotal : rTotal) : '-'}</td>
-          <td><strong>${game.totalScores[s]}</strong></td>
-        </tr>
-      `;
-    }
+    const roundRowsHtml = byRound
+      .map((p, i) => {
+        const scoreStr = p.hasDetail
+          ? p.roundTotal > 0 ? `+${p.roundTotal}` : String(p.roundTotal)
+          : p.inRoundPenalties > 0 ? `+${p.inRoundPenalties}` : '0';
+        const cls = p.roundTotal < 0 ? 'score-neg' : p.roundTotal > 0 ? 'score-pos' : '';
+        return `
+          <tr class="${i === 0 && p.hasDetail ? 'winner-row' : ''}">
+            <td><strong>${i + 1}.</strong> ${p.avatar} ${escapeHtml(p.name)}</td>
+            <td class="${cls}" style="text-align:right">${scoreStr}</td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    const totalRowsHtml = byTotal
+      .map((p, i) => {
+        const cls = p.totalScore < 0 ? 'score-neg' : p.totalScore > 0 ? 'score-pos' : '';
+        const crown = i === 0 ? '🏆 ' : '';
+        return `
+          <tr class="${i === 0 ? 'winner-row' : ''}">
+            <td><strong>${i + 1}.</strong> ${crown}${p.avatar} ${escapeHtml(p.name)}</td>
+            <td class="${cls}" style="text-align:right"><strong>${p.totalScore}</strong></td>
+          </tr>
+        `;
+      })
+      .join('');
 
     tableWrap.innerHTML = `
-      <table class="score-table">
-        <thead>
-          <tr>
-            <th>${I18N.t('colPlayer')}</th>
-            <th>${I18N.t('colStatus')}</th>
-            <th>${I18N.t('colHand')}</th>
-            <th>${I18N.t('colPenalty')}</th>
-            <th>${I18N.t('colRoundTotal')}</th>
-            <th>${I18N.t('colTotal')}</th>
-          </tr>
-        </thead>
-        <tbody>${rowsHtml}</tbody>
-      </table>
+      <div class="scoreboard-two-sectors">
+        <div class="score-sector">
+          <div class="score-sector-title">${I18N.t('thisRoundSector')}</div>
+          <table class="score-table">
+            <tbody>${roundRowsHtml}</tbody>
+          </table>
+        </div>
+        <div class="score-sector">
+          <div class="score-sector-title">${I18N.t('totalPointsSector')}</div>
+          <table class="score-table">
+            <tbody>${totalRowsHtml}</tbody>
+          </table>
+        </div>
+      </div>
     `;
 
     // Footer buttons
@@ -1025,19 +1104,101 @@
     setTimeout(() => bubble.remove(), 2600);
   }
 
-  // === Turn Timer Animation ===
-  function updateTimerBar() {
-    const bar = document.getElementById('active-timer-fill');
-    if (!bar || !appState || !appState.lobby.turnDeadline || appState.game.paused) return;
-    const totalMs = appState.game.settings.turnSeconds * 1000;
-    if (totalMs <= 0) return;
-    const rem = Math.max(0, appState.lobby.turnDeadline - Date.now());
-    const pct = Math.min(100, (rem / totalMs) * 100);
-    bar.style.width = `${pct}%`;
-    bar.classList.toggle('low', rem < 8000);
+  function showChatBubble(msg) {
+    if (!appState || msg.seat === null || msg.seat === undefined) return;
+    if (appState.game.status === 'lobby') return;
+    const relPos = getRelPos(msg.seat, appState.me.seat);
+    const hudEl = document.getElementById(`hud-pos-${relPos}`);
+    if (!hudEl) return;
+
+    const existing = hudEl.querySelector('.chat-bubble');
+    if (existing) existing.remove();
+
+    const bubble = document.createElement('div');
+    bubble.className = 'chat-bubble';
+    const shortText = msg.text.length > 64 ? msg.text.slice(0, 61) + '...' : msg.text;
+    bubble.textContent = shortText;
+    hudEl.appendChild(bubble);
+    setTimeout(() => bubble.remove(), 4500);
   }
 
-  timerTickInterval = setInterval(updateTimerBar, 250);
+  function openPlayerActionPopover(anchorEl, absSeat, occ, me) {
+    const pop = document.getElementById('player-action-popover');
+    pop.innerHTML = '';
+
+    const title = document.createElement('div');
+    title.className = 'popover-title';
+    title.textContent = `${AVATAR_EMOJI[occ.avatar] || '☕'} ${occ.name}`;
+    pop.appendChild(title);
+
+    if (me.isSpectator && occ.isBot) {
+      const takeBtn = document.createElement('button');
+      takeBtn.className = 'btn btn-sm btn-emerald btn-full';
+      takeBtn.textContent = I18N.t('takeBotSeat');
+      takeBtn.onclick = () => {
+        sendEvent('select_seat', { seatIndex: absSeat });
+        pop.classList.add('hidden');
+      };
+      pop.appendChild(takeBtn);
+    }
+
+    if (me.isHost && !occ.isHost) {
+      if (!occ.isBot) {
+        const muteBtn = document.createElement('button');
+        muteBtn.className = 'btn btn-sm btn-wood btn-full';
+        muteBtn.textContent = occ.isMuted ? `🔊 ${I18N.t('unmutePlayer')}` : `🔇 ${I18N.t('mutePlayer')}`;
+        muteBtn.onclick = () => {
+          sendEvent('toggle_mute_player', { seatIndex: absSeat });
+          pop.classList.add('hidden');
+        };
+        pop.appendChild(muteBtn);
+      }
+
+      const kickBtn = document.createElement('button');
+      kickBtn.className = 'btn btn-sm btn-danger btn-full';
+      kickBtn.textContent = `👢 ${I18N.t('kickPlayer')}`;
+      kickBtn.onclick = () => {
+        sendEvent('kick_player', { seatIndex: absSeat });
+        pop.classList.add('hidden');
+      };
+      pop.appendChild(kickBtn);
+    }
+
+    const rect = anchorEl.getBoundingClientRect();
+    pop.classList.remove('hidden');
+    const popW = pop.offsetWidth || 180;
+    const left = Math.min(window.innerWidth - popW - 12, Math.max(12, rect.left));
+    const top = Math.min(window.innerHeight - 140, rect.bottom + 6);
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+  }
+
+  document.addEventListener('click', ev => {
+    const pop = document.getElementById('player-action-popover');
+    if (pop && !pop.classList.contains('hidden') && !pop.contains(ev.target)) {
+      pop.classList.add('hidden');
+    }
+  });
+
+  // === Circular Turn Timer Animation (clock-skew free!) ===
+  const TIMER_CIRCUMFERENCE = 2 * Math.PI * 15.5; // ~97.39
+  function updateTimerBar() {
+    const ring = document.getElementById('active-timer-ring');
+    const secEl = document.getElementById('active-timer-sec');
+    if (!ring || !secEl || !appState || !localTurnDeadline || appState.game.paused) return;
+    const totalMs = appState.game.settings.turnSeconds * 1000;
+    if (totalMs <= 0) return;
+    const remMs = Math.max(0, localTurnDeadline - Date.now());
+    const frac = Math.min(1, remMs / totalMs);
+    const secs = Math.ceil(remMs / 1000);
+    ring.style.strokeDashoffset = String(TIMER_CIRCUMFERENCE * (1 - frac));
+    secEl.textContent = String(secs);
+    const isLow = secs <= 8;
+    ring.classList.toggle('low', isLow);
+    secEl.classList.toggle('low', isLow);
+  }
+
+  timerTickInterval = setInterval(updateTimerBar, 200);
 
   function escapeHtml(str) {
     return String(str || '')
