@@ -92,7 +92,7 @@ function createApiHandler(ctx) {
       if (method === 'GET' && pathname === '/api/config') {
         return sendJson(res, 200, {
           googleClientId: process.env.GOOGLE_CLIENT_ID || null,
-          hasEmailProvider: Boolean(process.env.RESEND_API_KEY),
+          hasEmailProvider: Boolean(process.env.BREVO_API_KEY || process.env.RESEND_API_KEY),
           isSupabase: db.isSupabase
         });
       }

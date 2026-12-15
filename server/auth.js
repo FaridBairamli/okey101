@@ -53,6 +53,29 @@ async function sendAuthCodeEmail(toEmail, code, purpose = 'signup') {
     </div>
   `;
 
+  const brevoKey = process.env.BREVO_API_KEY;
+  if (brevoKey) {
+    const senderEmail = process.env.EMAIL_FROM || process.env.ADMIN_EMAIL || 'noreply@okey101.app';
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': brevoKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        sender: { name: '101 Okey Café', email: senderEmail },
+        to: [{ email: toEmail }],
+        subject,
+        htmlContent: html
+      })
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      throw new Error(`Brevo email delivery failed (${res.status}): ${txt}`);
+    }
+    return { delivered: true, mode: 'brevo' };
+  }
+
   if (resendKey) {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
