@@ -27,6 +27,10 @@
         <button id="btn-restart-round" class="btn btn-sm btn-wood"></button>
         <button id="btn-back-lobby" class="btn btn-sm btn-danger-outline"></button>
       </div>
+      <button id="btn-leaderboard" class="btn btn-sm btn-wood">🏆 <span data-i18n="leaderboardBtn"></span></button>
+      <button id="btn-friends" class="btn btn-sm btn-wood hidden">👥 <span data-i18n="friendsBtn"></span></button>
+      <button id="btn-admin" class="btn btn-sm btn-danger-outline hidden">🛡️ <span data-i18n="adminBtn"></span></button>
+      <button id="btn-account-pill" class="btn btn-sm btn-gold" data-i18n="signIn"></button>
       <button id="btn-leave-room" class="btn btn-sm btn-danger-outline hidden" data-i18n="leaveRoomBtn"></button>
       <button id="btn-scoreboard" class="btn btn-sm btn-wood hidden">📊 <span data-i18n="scoreboard"></span></button>
       <button id="btn-chat-toggle" class="btn btn-sm btn-wood hidden">💬 <span data-i18n="chat"></span> <span id="chat-unread" class="badge-dot hidden"></span></button>
@@ -326,9 +330,156 @@
     </div>
   </div>
 
+  <!-- AUTH MODAL (Sign In / Sign Up + 6-Digit Code / Forgot Password / Google / Guest) -->
+  <div id="auth-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h2 id="auth-modal-title" data-i18n="signIn"></h2>
+        <button type="button" class="btn-icon" data-close-modal="auth-modal">✕</button>
+      </div>
+      <div class="seg-control" style="margin-bottom:14px">
+        <button type="button" class="seg-btn active" id="tab-signin" data-i18n="signIn"></button>
+        <button type="button" class="seg-btn" id="tab-signup" data-i18n="signUp"></button>
+      </div>
+
+      <!-- Sign In Form -->
+      <form id="form-signin">
+        <div class="form-group">
+          <label data-i18n="emailLabel"></label>
+          <input id="signin-email" type="email" required />
+        </div>
+        <div class="form-group">
+          <label data-i18n="passwordLabel"></label>
+          <input id="signin-password" type="password" required />
+        </div>
+        <button type="submit" class="btn btn-emerald btn-full" data-i18n="signIn"></button>
+        <button type="button" id="btn-open-forgot" class="btn-link" data-i18n="forgotPassword"></button>
+      </form>
+
+      <!-- Sign Up Form -->
+      <form id="form-signup" class="hidden">
+        <div class="form-group">
+          <label data-i18n="emailLabel"></label>
+          <input id="signup-email" type="email" required />
+        </div>
+        <div class="form-group">
+          <label data-i18n="usernameLabel"></label>
+          <input id="signup-username" type="text" minlength="3" maxlength="18" required />
+        </div>
+        <div class="form-group">
+          <label data-i18n="passwordLabel"></label>
+          <input id="signup-password" type="password" minlength="6" required />
+        </div>
+        <button type="submit" class="btn btn-emerald btn-full" data-i18n="signUp"></button>
+      </form>
+
+      <!-- Verify 6-Digit Code Form -->
+      <form id="form-verify" class="hidden">
+        <p id="verify-info-text" class="muted-note" style="margin-bottom:10px"></p>
+        <div class="form-group">
+          <label data-i18n="authCodeLabel"></label>
+          <input id="verify-code" type="text" maxlength="6" pattern="[0-9]{6}" required />
+        </div>
+        <button type="submit" class="btn btn-gold btn-full" data-i18n="verifyCodeBtn"></button>
+      </form>
+
+      <!-- Forgot / Reset Password Form -->
+      <form id="form-forgot" class="hidden">
+        <div class="form-group">
+          <label data-i18n="emailLabel"></label>
+          <input id="forgot-email" type="email" required />
+        </div>
+        <button type="submit" class="btn btn-gold btn-full" data-i18n="sendResetCode"></button>
+      </form>
+
+      <form id="form-reset" class="hidden">
+        <p id="reset-info-text" class="muted-note" style="margin-bottom:10px"></p>
+        <div class="form-group">
+          <label data-i18n="authCodeLabel"></label>
+          <input id="reset-code" type="text" maxlength="6" required />
+        </div>
+        <div class="form-group">
+          <label data-i18n="newPasswordLabel"></label>
+          <input id="reset-new-password" type="password" minlength="6" required />
+        </div>
+        <button type="submit" class="btn btn-emerald btn-full" data-i18n="resetPasswordBtn"></button>
+      </form>
+
+      <div id="google-divider" class="auth-divider hidden"><span data-i18n="orContinueWith"></span></div>
+      <div id="google-signin-wrap" class="google-signin-wrap hidden"></div>
+
+      <button type="button" id="btn-continue-guest" class="btn btn-wood btn-full" style="margin-top:12px" data-i18n="continueGuest"></button>
+    </div>
+  </div>
+
+  <!-- MY PROFILE & MATCH HISTORY MODAL -->
+  <div id="profile-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 data-i18n="profileTitle"></h2>
+        <button type="button" class="btn-icon" data-close-modal="profile-modal">✕</button>
+      </div>
+      <div id="profile-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- PUBLIC PLAYER PROFILE MODAL (Click player's name) -->
+  <div id="public-profile-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h2 id="pub-prof-title"></h2>
+        <button type="button" class="btn-icon" data-close-modal="public-profile-modal">✕</button>
+      </div>
+      <div id="pub-prof-body"></div>
+    </div>
+  </div>
+
+  <!-- LEADERBOARD MODAL -->
+  <div id="leaderboard-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>🏆 <span data-i18n="leaderboardBtn"></span></h2>
+        <button type="button" class="btn-icon" data-close-modal="leaderboard-modal">✕</button>
+      </div>
+      <div class="seg-control" style="margin-bottom:12px">
+        <button type="button" class="seg-btn active" data-lb-sort="elo" data-i18n="sortByElo"></button>
+        <button type="button" class="seg-btn" data-lb-sort="wins" data-i18n="sortByWins"></button>
+        <button type="button" class="seg-btn" data-lb-sort="winrate" data-i18n="sortByWinRate"></button>
+      </div>
+      <div id="leaderboard-body"></div>
+    </div>
+  </div>
+
+  <!-- FRIENDS MODAL -->
+  <div id="friends-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h2>👥 <span data-i18n="friendsBtn"></span></h2>
+        <button type="button" class="btn-icon" data-close-modal="friends-modal">✕</button>
+      </div>
+      <div class="join-code-inline" style="margin-bottom:12px">
+        <input id="friend-add-input" type="text" maxlength="18" style="flex:1;text-transform:none" />
+        <button type="button" id="btn-friend-add" class="btn btn-sm btn-emerald" data-i18n="addFriendBtn"></button>
+      </div>
+      <div id="friends-body"></div>
+    </div>
+  </div>
+
+  <!-- ADMIN PANEL MODAL -->
+  <div id="admin-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>🛡️ <span data-i18n="adminTitle"></span></h2>
+        <button type="button" class="btn-icon" data-close-modal="admin-modal">✕</button>
+      </div>
+      <div id="admin-body"></div>
+    </div>
+  </div>
+
   <script src="/js/i18n.js"></script>
   <script src="/js/sound.js"></script>
   <script src="/js/rack.js"></script>
+  <script src="/js/accounts.js"></script>
   <script src="/js/app.js"></script>
 </body>
 </html>

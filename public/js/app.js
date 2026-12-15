@@ -56,6 +56,7 @@
       }
       sendEvent('hello', {
         token: myToken,
+        sessionToken: AccountUI.getSessionToken(),
         name: myName || undefined,
         avatar: myAvatar,
         preferredRoomId: initialRoomParam
@@ -219,6 +220,22 @@
 
     if (event === 'kicked') {
       showToast('You were removed from the seat by the host.', 'penalty');
+      return;
+    }
+
+    if (event === 'session_kicked') {
+      AccountUI.onSessionKicked();
+      return;
+    }
+
+    if (event === 'room_closed_by_admin') {
+      showToast(I18N.t('roomClosedAdminMsg'), 'penalty');
+      return;
+    }
+
+    if (event === 'friend_invite') {
+      AccountUI.onFriendInvite(data);
+      return;
     }
   }
 
@@ -243,6 +260,7 @@
   // === Rendering ===
   function renderAll() {
     applyI18nStatic();
+    AccountUI.updateTopbarAccountUI();
 
     if (!appState) {
       elRoomsView.classList.remove('hidden');
@@ -331,6 +349,7 @@
     }
     sendEvent('join_room', {
       token: myToken,
+      sessionToken: AccountUI.getSessionToken(),
       name: myName || undefined,
       avatar: myAvatar,
       roomId,
@@ -409,11 +428,14 @@
       `;
 
       if (occ) {
+        const nameHtml = occ.userId
+          ? `<span class="clickable-name" data-open-user="${escapeHtml(occ.name)}">${AccountUI.flagFor(occ.country)} ${escapeHtml(occ.name)}</span>`
+          : escapeHtml(occ.name);
         html += `
           <div class="seat-occupant">
-            <div class="seat-avatar">${AVATAR_EMOJI[occ.avatar] || '☕'}</div>
+            <div class="seat-avatar">${AccountUI.renderAvatarHtml(occ)}</div>
             <div>
-              <div class="seat-name">${escapeHtml(occ.name)}</div>
+              <div class="seat-name">${nameHtml}</div>
               <div class="seat-badges">
                 ${occ.isHost ? `<span class="mini-badge host">${I18N.t('hostBadge')}</span>` : ''}
                 ${occ.isBot ? `<span class="mini-badge bot">${I18N.t('botBadge')}</span>` : ''}
@@ -470,6 +492,12 @@
       }
 
       card.appendChild(actions);
+      card.querySelectorAll('[data-open-user]').forEach(el => {
+        el.onclick = ev => {
+          ev.stopPropagation();
+          AccountUI.openPublicProfile(el.dataset.openUser);
+        };
+      });
       seatsEl.appendChild(card);
     });
 
@@ -599,11 +627,15 @@
       // Preserve any active speech/reaction bubbles while updating inner HUD
       const existingBubbles = Array.from(hudEl.querySelectorAll('.reaction-bubble, .chat-bubble'));
 
+      const hudNameHtml = occ?.userId
+        ? `<span class="clickable-name" data-open-user="${escapeHtml(occ.name)}">${AccountUI.flagFor(occ.country)} ${escapeHtml(occ.name)}</span>`
+        : escapeHtml(occ?.name || `Seat ${absSeat + 1}`);
+
       hudEl.innerHTML = `
-        <div class="hud-avatar">${AVATAR_EMOJI[occ?.avatar] || '☕'}</div>
+        <div class="hud-avatar">${AccountUI.renderAvatarHtml(occ)}</div>
         <div class="hud-info">
           <div class="hud-name-row">
-            <span>${escapeHtml(occ?.name || `Seat ${absSeat + 1}`)}${mutedIcon}</span>
+            <span>${hudNameHtml}${mutedIcon}</span>
             ${teamBadge}
           </div>
           <div class="hud-sub-row">
@@ -616,6 +648,13 @@
       `;
 
       existingBubbles.forEach(b => hudEl.appendChild(b));
+
+      hudEl.querySelectorAll('[data-open-user]').forEach(el => {
+        el.onclick = ev => {
+          ev.stopPropagation();
+          AccountUI.openPublicProfile(el.dataset.openUser);
+        };
+      });
 
       hudEl.onclick = ev => {
         if (!canOpenMenu) return;
@@ -1230,6 +1269,7 @@
     const password = document.getElementById('input-room-pass').value.trim();
     sendEvent('create_room', {
       token: myToken,
+      sessionToken: AccountUI.getSessionToken(),
       name: myName || undefined,
       avatar: myAvatar,
       roomName,
@@ -1422,7 +1462,33 @@
   elBtnScoreboard.onclick = () => openScoreboardModal(false);
   document.getElementById('btn-modal-close').onclick = () => elScoreModal.classList.add('hidden');
 
-  // Boot
+  // Boot: restore Account session first, then connect WebSocket
   applyI18nStatic();
-  connectWS();
+  AccountUI.init({
+    toast: showToast,
+    getCurrentRoomId: () => appState?.lobby?.roomId || null,
+    joinRoom: (roomId, hasPassword) => promptAndJoinRoom(roomId, hasPassword),
+    onAuthChange: user => {
+      if (user) {
+        myName = user.username;
+        myAvatar = user.avatar || 'tea';
+      }
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        sendEvent('hello', {
+          token: myToken,
+          sessionToken: AccountUI.getSessionToken(),
+          name: myName || undefined,
+          avatar: myAvatar,
+          preferredRoomId: appState?.lobby?.roomId || initialRoomParam
+        });
+      }
+      renderAll();
+    }
+  }).then(user => {
+    if (user) {
+      myName = user.username;
+      myAvatar = user.avatar || 'tea';
+    }
+    connectWS();
+  });
 })();

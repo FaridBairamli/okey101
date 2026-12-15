@@ -9,6 +9,9 @@ const crypto = require('crypto');
 
 const { WSServer } = require('./ws');
 const { getOrCreateTlsCredentials } = require('./tls');
+const { db } = require('./db');
+const { generateId, computeMultiplayerEloDeltas } = require('./auth');
+const { createApiHandler } = require('./api');
 const { Okey101Game } = require('./engine/game');
 const { executeSmartBotTurn, chooseSmartDiscard } = require('./engine/bot');
 
@@ -83,7 +86,194 @@ function generateRoomCode() {
 
 // === Multi-Room Manager ===
 const rooms = new Map(); // roomId -> Room
-const socketSession = new Map(); // socket.id -> { token, roomId, name, avatar }
+const socketSession = new Map(); // socket.id -> { token, roomId, name, avatar, userId, photoUrl, country, isAdmin }
+
+function kickUserSessions(userId, exceptSocketId = null) {
+  if (!userId) return;
+  for (const [sockId, sess] of socketSession.entries()) {
+    if (sess.userId === userId && sockId !== exceptSocketId) {
+      const sock = wss.clients.get(sockId);
+      if (sock) {
+        sock.emitEvent('session_kicked', {});
+        sock.close();
+      }
+    }
+  }
+}
+
+function getOnlineUserStatus(userId) {
+  for (const sess of socketSession.values()) {
+    if (sess.userId === userId) {
+      const room = sess.roomId ? rooms.get(sess.roomId) : null;
+      return {
+        online: true,
+        roomId: room ? room.id : null,
+        roomName: room ? room.name : null
+      };
+    }
+  }
+  return { online: false, roomId: null, roomName: null };
+}
+
+function sendFriendInvite(fromUser, friendId, roomId) {
+  const room = rooms.get(roomId);
+  if (!room) return false;
+  let sent = false;
+  for (const [sockId, sess] of socketSession.entries()) {
+    if (sess.userId === friendId) {
+      const sock = wss.clients.get(sockId);
+      if (sock) {
+        sock.emitEvent('friend_invite', {
+          fromUsername: fromUser.username,
+          roomId: room.id,
+          roomName: room.name,
+          hasPassword: room.password.length > 0
+        });
+        sent = true;
+      }
+    }
+  }
+  return sent;
+}
+
+function closeRoomById(roomId) {
+  const room = rooms.get(roomId);
+  if (!room) return false;
+  for (const [sockId, sess] of socketSession.entries()) {
+    if (sess.roomId === roomId) {
+      sess.roomId = null;
+      const sock = wss.clients.get(sockId);
+      if (sock) {
+        sock.emitEvent('room_closed_by_admin', {});
+        sock.emitEvent('left_room', {});
+      }
+    }
+  }
+  room.destroy();
+  rooms.delete(roomId);
+  broadcastRoomsList();
+  return true;
+}
+
+function syncUserProfileInRooms(updatedUser) {
+  if (!updatedUser) return;
+  for (const sess of socketSession.values()) {
+    if (sess.userId === updatedUser.id) {
+      sess.name = updatedUser.username;
+      sess.avatar = updatedUser.avatar;
+      sess.photoUrl = updatedUser.photo_url || null;
+      sess.country = updatedUser.country || 'AZ';
+    }
+  }
+  for (const room of rooms.values()) {
+    let changed = false;
+    for (const s of room.seats) {
+      if (s && s.userId === updatedUser.id) {
+        s.name = updatedUser.username;
+        s.avatar = updatedUser.avatar;
+        s.photoUrl = updatedUser.photo_url || null;
+        s.country = updatedUser.country || 'AZ';
+        changed = true;
+      }
+    }
+    for (const sp of room.spectators.values()) {
+      if (sp.userId === updatedUser.id) {
+        sp.name = updatedUser.username;
+        sp.avatar = updatedUser.avatar;
+        sp.photoUrl = updatedUser.photo_url || null;
+        sp.country = updatedUser.country || 'AZ';
+        changed = true;
+      }
+    }
+    if (changed) room.broadcastState();
+  }
+}
+
+/**
+ * Q11, Q12, Q13, Q14: Record official stats, ELO rating, and match history
+ * ONLY when all 4 seats are registered human players (no bots, no guests).
+ */
+async function recordMatchStatsIfEligible(room) {
+  try {
+    if (!room || room.game.status !== 'match_end') return;
+    if (room.seats.some(s => !s || s.isBot || !s.userId)) return;
+
+    const users = [];
+    for (let i = 0; i < 4; i++) {
+      const u = await db.findUserById(room.seats[i].userId);
+      if (!u) return;
+      users.push(u);
+    }
+
+    const totalScores = room.game.totalScores;
+    const ranked = [0, 1, 2, 3]
+      .map(seat => ({
+        seat,
+        userId: users[seat].id,
+        username: users[seat].username,
+        elo: users[seat].elo ?? 1000,
+        score: totalScores[seat]
+      }))
+      .sort((a, b) => a.score - b.score);
+
+    const eloDeltas = computeMultiplayerEloDeltas(ranked);
+    const winnerSeat = ranked[0].seat;
+    const winnerPartner = room.game.settings.teamMode === 'esli' ? (winnerSeat + 2) % 4 : null;
+
+    // Count Okey finishes & total in-round penalties per seat across the match
+    const okeyFinishes = [0, 0, 0, 0];
+    const totalPenalties = [0, 0, 0, 0];
+    for (const r of room.game.roundHistory) {
+      if (r.endedWithOkey && r.winnerSeat !== null) okeyFinishes[r.winnerSeat]++;
+      if (Array.isArray(r.handDetails)) {
+        for (const hd of r.handDetails) {
+          totalPenalties[hd.seat] += hd.inRoundPenalties || 0;
+        }
+      }
+    }
+
+    const playersJson = [];
+    for (let seat = 0; seat < 4; seat++) {
+      const u = users[seat];
+      const isWin = seat === winnerSeat || seat === winnerPartner;
+      const delta = eloDeltas[u.id] || 0;
+      const newElo = Math.max(100, (u.elo ?? 1000) + delta);
+      const score = totalScores[seat];
+      const bestScore = u.best_score === null || u.best_score === undefined ? score : Math.min(u.best_score, score);
+
+      await db.updateUser(u.id, {
+        elo: newElo,
+        games_played: (u.games_played || 0) + 1,
+        wins: (u.wins || 0) + (isWin ? 1 : 0),
+        losses: (u.losses || 0) + (isWin ? 0 : 1),
+        okey_finishes: (u.okey_finishes || 0) + okeyFinishes[seat],
+        total_penalties: (u.total_penalties || 0) + totalPenalties[seat],
+        best_score: bestScore
+      });
+
+      playersJson.push({
+        seat,
+        userId: u.id,
+        username: u.username,
+        score,
+        eloDelta: delta,
+        isWinner: isWin
+      });
+    }
+
+    await db.createMatch({
+      id: generateId('mch'),
+      room_name: room.name,
+      team_mode: room.game.settings.teamMode,
+      rounds_played: room.game.roundNumber,
+      winner_user_id: users[winnerSeat].id,
+      players_json: playersJson,
+      created_at: Date.now()
+    });
+  } catch (err) {
+    console.error('[MATCH STATS ERROR]', err);
+  }
+}
 
 class Room {
   constructor(id, name, password = '') {
@@ -214,6 +404,9 @@ class Room {
               seat: idx,
               name: s.name,
               avatar: s.avatar,
+              photoUrl: s.photoUrl || null,
+              country: s.country || null,
+              userId: s.userId || null,
               isBot: s.isBot,
               connected: s.connected,
               isHost: s.token === this.hostToken,
@@ -226,6 +419,8 @@ class Room {
         .map(sp => ({
           name: sp.name,
           avatar: sp.avatar,
+          photoUrl: sp.photoUrl || null,
+          userId: sp.userId || null,
           isHost: sp.token === this.hostToken
         })),
       lanUrls: IS_CLOUD ? [] : getLanUrls(activePort, !IS_CLOUD),
@@ -382,14 +577,29 @@ function leaveCurrentRoom(socket, isDisconnect = false) {
   broadcastRoomsList();
 }
 
-function joinRoomInternal(socket, room, token, name, avatar) {
-  const sess = socketSession.get(socket.id) || { token, roomId: null, name, avatar };
+function joinRoomInternal(socket, room, token, name, avatar, account = null) {
+  const sess = socketSession.get(socket.id) || {
+    token,
+    roomId: null,
+    name,
+    avatar,
+    userId: account?.id || null,
+    photoUrl: account?.photo_url || null,
+    country: account?.country || null,
+    isAdmin: Boolean(account?.is_admin)
+  };
   if (sess.roomId && sess.roomId !== room.id) {
     leaveCurrentRoom(socket, false);
   }
   sess.token = token;
-  sess.name = name;
-  sess.avatar = avatar;
+  sess.name = account ? account.username : name;
+  sess.avatar = account ? account.avatar : avatar;
+  if (account) {
+    sess.userId = account.id;
+    sess.photoUrl = account.photo_url || null;
+    sess.country = account.country || null;
+    sess.isAdmin = Boolean(account.is_admin);
+  }
   sess.roomId = room.id;
   socketSession.set(socket.id, sess);
 
@@ -397,8 +607,11 @@ function joinRoomInternal(socket, room, token, name, avatar) {
   if (existingSeat !== -1) {
     room.seats[existingSeat].connected = true;
     room.seats[existingSeat].socketId = socket.id;
-    room.seats[existingSeat].name = name;
-    room.seats[existingSeat].avatar = avatar;
+    room.seats[existingSeat].name = sess.name;
+    room.seats[existingSeat].avatar = sess.avatar;
+    room.seats[existingSeat].userId = sess.userId;
+    room.seats[existingSeat].photoUrl = sess.photoUrl;
+    room.seats[existingSeat].country = sess.country;
   } else {
     let seated = false;
     if (room.game.status === 'lobby') {
@@ -410,8 +623,11 @@ function joinRoomInternal(socket, room, token, name, avatar) {
       if (targetIdx !== -1) {
         room.seats[targetIdx] = {
           token,
-          name,
-          avatar,
+          name: sess.name,
+          avatar: sess.avatar,
+          userId: sess.userId,
+          photoUrl: sess.photoUrl,
+          country: sess.country,
           isBot: false,
           connected: true,
           socketId: socket.id
@@ -423,8 +639,11 @@ function joinRoomInternal(socket, room, token, name, avatar) {
     if (!seated) {
       room.spectators.set(token, {
         token,
-        name,
-        avatar,
+        name: sess.name,
+        avatar: sess.avatar,
+        userId: sess.userId,
+        photoUrl: sess.photoUrl,
+        country: sess.country,
         connected: true,
         socketId: socket.id
       });
@@ -438,6 +657,15 @@ function joinRoomInternal(socket, room, token, name, avatar) {
   broadcastRoomsList();
 }
 
+const handleApi = createApiHandler({
+  rooms,
+  kickUserSessions,
+  getOnlineUserStatus,
+  sendFriendInvite,
+  closeRoomById,
+  syncUserProfileInRooms
+});
+
 // === HTTP / HTTPS Server ===
 function requestHandler(req, res) {
   const urlPath = (req.url || '/').split('?')[0];
@@ -445,6 +673,11 @@ function requestHandler(req, res) {
   if (urlPath === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
+    return;
+  }
+
+  if (urlPath.startsWith('/api/')) {
+    handleApi(req, res);
     return;
   }
 
@@ -482,20 +715,46 @@ if (IS_CLOUD) {
 
 const wss = new WSServer(server);
 
+async function resolveAccountFromSession(sessionToken) {
+  if (!sessionToken) return null;
+  try {
+    const user = await db.findUserBySession(sessionToken);
+    if (!user || user.is_banned) return null;
+    if (user.session_expires_at && Date.now() > Number(user.session_expires_at)) return null;
+    return user;
+  } catch (_) {
+    return null;
+  }
+}
+
 wss.on('connection', socket => {
-  // Initial handshake: auto-reconnect if player already owns a seat in an active room
-  socket.on('hello', payload => {
-    const token = String(payload?.token || '').trim() || `tok_${socket.id}`;
-    const name = sanitizeName(payload?.name);
-    const avatar = sanitizeAvatar(payload?.avatar);
+  // Initial handshake: bind authenticated account if sessionToken provided + auto-reconnect
+  socket.on('hello', async payload => {
+    const account = await resolveAccountFromSession(payload?.sessionToken);
+    const token = account ? account.id : String(payload?.token || '').trim() || `tok_${socket.id}`;
+    const name = account ? account.username : sanitizeName(payload?.name);
+    const avatar = account ? account.avatar : sanitizeAvatar(payload?.avatar);
     const preferredRoomId = payload?.preferredRoomId ? String(payload.preferredRoomId).trim().toUpperCase() : null;
 
-    socketSession.set(socket.id, { token, roomId: null, name, avatar });
+    if (account) {
+      kickUserSessions(account.id, socket.id);
+    }
+
+    socketSession.set(socket.id, {
+      token,
+      roomId: null,
+      name,
+      avatar,
+      userId: account?.id || null,
+      photoUrl: account?.photo_url || null,
+      country: account?.country || null,
+      isAdmin: Boolean(account?.is_admin)
+    });
 
     // Check if player was already in a room (reconnect)
     for (const room of rooms.values()) {
       if (room.findSeatByToken(token) !== -1) {
-        joinRoomInternal(socket, room, token, name, avatar);
+        joinRoomInternal(socket, room, token, name, avatar, account);
         return;
       }
     }
@@ -504,7 +763,7 @@ wss.on('connection', socket => {
     if (preferredRoomId && rooms.has(preferredRoomId)) {
       const target = rooms.get(preferredRoomId);
       if (!target.password) {
-        joinRoomInternal(socket, target, token, name, avatar);
+        joinRoomInternal(socket, target, token, name, avatar, account);
         return;
       }
     }
@@ -526,11 +785,12 @@ wss.on('connection', socket => {
     });
   });
 
-  socket.on('create_room', payload => {
+  socket.on('create_room', async payload => {
     const sess = socketSession.get(socket.id);
-    const token = String(payload?.token || sess?.token || `tok_${socket.id}`).trim();
-    const name = sanitizeName(payload?.name || sess?.name);
-    const avatar = sanitizeAvatar(payload?.avatar || sess?.avatar);
+    const account = await resolveAccountFromSession(payload?.sessionToken);
+    const token = account ? account.id : String(payload?.token || sess?.token || `tok_${socket.id}`).trim();
+    const name = account ? account.username : sanitizeName(payload?.name || sess?.name);
+    const avatar = account ? account.avatar : sanitizeAvatar(payload?.avatar || sess?.avatar);
     const roomName = sanitizeRoomName(payload?.roomName || `${name}'s Table`);
     const password = String(payload?.password || '').trim().slice(0, 32);
 
@@ -539,14 +799,15 @@ wss.on('connection', socket => {
 
     const room = new Room(code, roomName, password);
     rooms.set(code, room);
-    joinRoomInternal(socket, room, token, name, avatar);
+    joinRoomInternal(socket, room, token, name, avatar, account);
   });
 
-  socket.on('join_room', payload => {
+  socket.on('join_room', async payload => {
     const sess = socketSession.get(socket.id);
-    const token = String(payload?.token || sess?.token || `tok_${socket.id}`).trim();
-    const name = sanitizeName(payload?.name || sess?.name);
-    const avatar = sanitizeAvatar(payload?.avatar || sess?.avatar);
+    const account = await resolveAccountFromSession(payload?.sessionToken);
+    const token = account ? account.id : String(payload?.token || sess?.token || `tok_${socket.id}`).trim();
+    const name = account ? account.username : sanitizeName(payload?.name || sess?.name);
+    const avatar = account ? account.avatar : sanitizeAvatar(payload?.avatar || sess?.avatar);
     const roomId = String(payload?.roomId || '').trim().toUpperCase();
     const password = String(payload?.password || '').trim();
 
@@ -561,7 +822,7 @@ wss.on('connection', socket => {
       return socket.emitEvent('action_error', { error: 'wrong_password' });
     }
 
-    joinRoomInternal(socket, room, token, name, avatar);
+    joinRoomInternal(socket, room, token, name, avatar, account);
   });
 
   socket.on('leave_room', () => {
@@ -618,6 +879,9 @@ wss.on('connection', socket => {
       token: sess.token,
       name: profile.name,
       avatar: profile.avatar,
+      userId: profile.userId || sess.userId || null,
+      photoUrl: profile.photoUrl || sess.photoUrl || null,
+      country: profile.country || sess.country || null,
       isBot: false,
       connected: true,
       socketId: socket.id
@@ -823,7 +1087,10 @@ wss.on('connection', socket => {
     const res = room.game.drawFromDeck(seat);
     if (!res.ok) return socket.emitEvent('action_error', res);
     room.broadcastState();
-    if (res.roundEnded) room.clearTimers();
+    if (res.roundEnded) {
+      room.clearTimers();
+      if (res.matchEnded) recordMatchStatsIfEligible(room);
+    }
   });
 
   socket.on('draw_discard', () => {
@@ -858,6 +1125,7 @@ wss.on('connection', socket => {
     if (res.roundEnded) {
       room.clearTimers();
       room.broadcastEvent('game_event', { type: 'round_end', summary: res.summary });
+      if (res.matchEnded) recordMatchStatsIfEligible(room);
     }
   });
 
@@ -875,7 +1143,10 @@ wss.on('connection', socket => {
       totalPoints: res.totalPoints
     });
     room.broadcastState();
-    if (res.roundEnded) room.clearTimers();
+    if (res.roundEnded) {
+      room.clearTimers();
+      if (res.matchEnded) recordMatchStatsIfEligible(room);
+    }
   });
 
   socket.on('layoff_tile', ({ tileId, meldId }) => {
@@ -887,7 +1158,10 @@ wss.on('connection', socket => {
     if (!res.ok) return socket.emitEvent('action_error', res);
     room.broadcastEvent('game_event', { type: 'layoff', seat, meldId });
     room.broadcastState();
-    if (res.roundEnded) room.clearTimers();
+    if (res.roundEnded) {
+      room.clearTimers();
+      if (res.matchEnded) recordMatchStatsIfEligible(room);
+    }
   });
 
   socket.on('swap_okey', ({ tileId, meldId }) => {
@@ -938,6 +1212,7 @@ wss.on('connection', socket => {
     if (res.roundEnded) {
       room.clearTimers();
       room.broadcastEvent('game_event', { type: 'round_end', summary: res.summary });
+      if (res.matchEnded) recordMatchStatsIfEligible(room);
     } else {
       room.scheduleTurnAndBots();
     }
@@ -1028,4 +1303,4 @@ if (require.main === module) {
   startListening(activePort);
 }
 
-module.exports = { server, wss, rooms };
+module.exports = { server, wss, rooms, recordMatchStatsIfEligible };
