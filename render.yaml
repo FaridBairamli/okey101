@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: okey-101-cafe
+    runtime: node
+    plan: free
+    buildCommand: echo "No build step needed"
+    startCommand: node server/index.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production

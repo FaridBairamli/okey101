@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>101 Okey — Local Café</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-icon">🎴</span>
+        <span id="app-title" class="brand-title">101 Okey</span>
+      </div>
+      <div id="game-meta-bar" class="game-meta hidden">
+        <span id="meta-round" class="meta-pill">Round 1/5</span>
+        <span id="meta-mode" class="meta-pill">Tekli</span>
+        <span id="meta-turn-status" class="meta-status"></span>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div id="host-game-controls" class="host-controls hidden">
+        <button id="btn-pause" class="btn btn-sm btn-wood"></button>
+        <button id="btn-restart-round" class="btn btn-sm btn-wood"></button>
+        <button id="btn-back-lobby" class="btn btn-sm btn-danger-outline"></button>
+      </div>
+      <button id="btn-leave-room" class="btn btn-sm btn-danger-outline hidden" data-i18n="leaveRoomBtn"></button>
+      <button id="btn-scoreboard" class="btn btn-sm btn-wood hidden">📊 <span data-i18n="scoreboard"></span></button>
+      <button id="btn-chat-toggle" class="btn btn-sm btn-wood hidden">💬 <span data-i18n="chat"></span> <span id="chat-unread" class="badge-dot hidden"></span></button>
+      <button id="btn-mute" class="btn btn-sm btn-wood" title="Sound">🔊</button>
+      <div class="lang-switcher" role="group" aria-label="Language">
+        <button class="lang-btn" data-lang="az">AZ</button>
+        <button class="lang-btn" data-lang="tr">TR</button>
+        <button class="lang-btn" data-lang="en">EN</button>
+        <button class="lang-btn" data-lang="ru">RU</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Notifications -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- ROOM BROWSER VIEW (Multi-Lobby with Passwords) -->
+  <main id="rooms-view" class="lobby-view">
+    <div class="lobby-hero">
+      <h1 data-i18n="appTitle">101 Okey</h1>
+      <p data-i18n="lobbySubtitle"></p>
+    </div>
+
+    <div class="rooms-grid">
+      <!-- Profile + Create Room -->
+      <section class="wood-card">
+        <h2 data-i18n="yourProfile"></h2>
+        <div class="form-group">
+          <label for="browser-name" data-i18n="nickname"></label>
+          <input id="browser-name" type="text" maxlength="18" autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label data-i18n="chooseAvatar"></label>
+          <div id="browser-avatar-picker" class="avatar-picker">
+            <button type="button" class="avatar-opt" data-avatar="tea">☕</button>
+            <button type="button" class="avatar-opt" data-avatar="crown">👑</button>
+            <button type="button" class="avatar-opt" data-avatar="cat">🐱</button>
+            <button type="button" class="avatar-opt" data-avatar="coffee">🎲</button>
+          </div>
+        </div>
+
+        <hr class="card-divider" />
+
+        <h2 data-i18n="createRoomTitle"></h2>
+        <div class="form-group">
+          <label for="input-room-name" data-i18n="roomNameLabel"></label>
+          <input id="input-room-name" type="text" maxlength="28" autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label for="input-room-pass" data-i18n="roomPassLabel"></label>
+          <input id="input-room-pass" type="password" maxlength="32" autocomplete="new-password" />
+        </div>
+        <button id="btn-create-room" class="btn btn-emerald btn-full" data-i18n="createRoomBtn"></button>
+      </section>
+
+      <!-- Active Rooms List + Join by Code -->
+      <section class="wood-card">
+        <div class="card-header-row">
+          <h2 data-i18n="roomsTitle"></h2>
+          <div class="join-code-inline">
+            <input id="input-join-code" type="text" maxlength="8" autocomplete="off" />
+            <button id="btn-join-code" class="btn btn-sm btn-gold" data-i18n="joinRoomBtn"></button>
+          </div>
+        </div>
+        <div id="rooms-list" class="rooms-list"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- LOBBY VIEW (Inside a Room) -->
+  <main id="lobby-view" class="lobby-view hidden">
+    <div class="lobby-hero">
+      <h1 id="room-header-title">101 Okey</h1>
+      <p id="room-header-sub"></p>
+    </div>
+
+    <!-- Shareable Room Link Strip -->
+    <div id="lan-share-bar" class="lan-share-bar">
+      <span class="lan-label" data-i18n="shareRoomLink"></span>
+      <div id="lan-urls-list" class="lan-urls-list"></div>
+    </div>
+
+    <div class="lobby-grid">
+      <!-- Profile Card -->
+      <section class="wood-card">
+        <h2 data-i18n="yourProfile"></h2>
+        <div class="form-group">
+          <label for="input-name" data-i18n="nickname"></label>
+          <input id="input-name" type="text" maxlength="18" autocomplete="off" />
+        </div>
+        <div class="form-group">
+          <label data-i18n="chooseAvatar"></label>
+          <div id="avatar-picker" class="avatar-picker">
+            <button type="button" class="avatar-opt" data-avatar="tea">☕</button>
+            <button type="button" class="avatar-opt" data-avatar="crown">👑</button>
+            <button type="button" class="avatar-opt" data-avatar="cat">🐱</button>
+            <button type="button" class="avatar-opt" data-avatar="coffee">🎲</button>
+          </div>
+        </div>
+        <button id="btn-save-profile" class="btn btn-gold btn-full" data-i18n="saveProfile"></button>
+
+        <div class="spectators-box">
+          <div class="spectators-header">
+            <span data-i18n="spectators"></span>
+            <button id="btn-spectate" class="btn btn-xs btn-wood" data-i18n="watchAsSpectator"></button>
+          </div>
+          <div id="spectators-list" class="spectators-list"></div>
+        </div>
+      </section>
+
+      <!-- Seats Card -->
+      <section class="wood-card seats-card">
+        <div class="card-header-row">
+          <h2 data-i18n="tableSeats"></h2>
+          <button id="btn-fill-bots" class="btn btn-xs btn-gold hidden" data-i18n="fillBots"></button>
+        </div>
+        <div id="lobby-seats" class="lobby-seats-grid"></div>
+      </section>
+
+      <!-- Settings Card -->
+      <section class="wood-card">
+        <h2 data-i18n="settingsTitle"></h2>
+        <div class="form-group">
+          <label data-i18n="teamMode"></label>
+          <div class="seg-control">
+            <button type="button" class="seg-btn" id="set-mode-tekli" data-mode="tekli" data-i18n="modeTekli"></button>
+            <button type="button" class="seg-btn" id="set-mode-esli" data-mode="esli" data-i18n="modeEsli"></button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label data-i18n="roundsLabel"></label>
+          <div class="seg-control" id="set-rounds-group">
+            <button type="button" class="seg-btn" data-rounds="5">5</button>
+            <button type="button" class="seg-btn" data-rounds="7">7</button>
+            <button type="button" class="seg-btn" data-rounds="11">11</button>
+            <button type="button" class="seg-btn" data-rounds="0" data-i18n="roundsEndless"></button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label data-i18n="turnTimerLabel"></label>
+          <div class="seg-control" id="set-timer-group">
+            <button type="button" class="seg-btn" data-timer="30">30s</button>
+            <button type="button" class="seg-btn" data-timer="45">45s</button>
+            <button type="button" class="seg-btn" data-timer="60">60s</button>
+            <button type="button" class="seg-btn" data-timer="0" data-i18n="timerOff"></button>
+          </div>
+        </div>
+
+        <div class="start-area">
+          <button id="btn-start-game" class="btn btn-emerald btn-lg btn-full hidden" data-i18n="startGame"></button>
+          <p id="lobby-wait-msg" class="muted-note"></p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- GAME TABLE VIEW -->
+  <main id="game-view" class="game-view hidden">
+    <div id="paused-overlay" class="paused-overlay hidden">
+      <div class="paused-card">
+        <div class="paused-title" data-i18n="pausedBanner"></div>
+      </div>
+    </div>
+
+    <div class="table-felt">
+      <!-- 4 PLAYER HUDS -->
+      <div class="seat-hud seat-top" id="hud-pos-2"></div>
+      <div class="seat-hud seat-left" id="hud-pos-3"></div>
+      <div class="seat-hud seat-right" id="hud-pos-1"></div>
+
+      <!-- 4 CORNER DISCARD PILES (each player discards to the next player on their right) -->
+      <!-- Top-Left: Top player (pos 2) discards here -> Left player (pos 3) can take -->
+      <div class="corner-discard corner-tl" id="discard-pos-2">
+        <div class="slot-caption" id="discard-owner-2"></div>
+        <div class="discard-pile-card" id="discard-tile-2"></div>
+      </div>
+
+      <!-- Top-Right: Right player (pos 1) discards here -> Top player (pos 2) can take -->
+      <div class="corner-discard corner-tr" id="discard-pos-1">
+        <div class="slot-caption" id="discard-owner-1"></div>
+        <div class="discard-pile-card" id="discard-tile-1"></div>
+      </div>
+
+      <!-- Bottom-Left: Left player (pos 3) discards here -> YOU (pos 0) can take -->
+      <div class="corner-discard corner-bl" id="discard-pos-3" title="Pick up discard">
+        <div class="slot-caption" id="discard-owner-3"></div>
+        <div class="discard-pile-card" id="discard-tile-3"></div>
+      </div>
+
+      <!-- Bottom-Right: YOU (pos 0) discard here -> Right player (pos 1) can take -->
+      <div class="corner-discard corner-br" id="discard-pos-0">
+        <div class="slot-caption" data-i18n="discardZoneLabel"></div>
+        <div class="discard-pile-card" id="discard-tile-0"></div>
+      </div>
+
+      <!-- CENTER STAGE: Deck/Indicator Bar + Shared Opened-Tiles Board -->
+      <div class="table-center-stage">
+        <div class="center-top-bar">
+          <div class="indicator-box-inline">
+            <div class="indicator-meta">
+              <span class="indicator-label" data-i18n="indicator"></span>
+              <span id="okey-badge-label" class="okey-badge-label"></span>
+            </div>
+            <div id="indicator-tile-slot"></div>
+          </div>
+
+          <button type="button" id="draw-deck-btn" class="deck-stack-btn">
+            <div class="deck-back-tile">
+              <span class="deck-count" id="deck-count">20</span>
+            </div>
+            <span class="deck-label" data-i18n="drawPile"></span>
+          </button>
+        </div>
+
+        <div class="center-melds-wrapper">
+          <div class="center-melds-header" data-i18n="centerMeldsTitle"></div>
+          <div class="center-melds-board" id="center-melds-board"></div>
+        </div>
+      </div>
+
+      <!-- BOTTOM PLAYER HUD + QUICK REACTIONS (relative pos 0) -->
+      <div class="bottom-hud-row">
+        <div class="seat-hud seat-bottom" id="hud-pos-0"></div>
+        <div class="quick-reactions" id="quick-reactions">
+          <button type="button" class="react-btn" data-emoji="☕" data-phrase="reactTea" title="Tea">☕</button>
+          <button type="button" class="react-btn" data-emoji="👏" data-phrase="reactNice" title="Nice">👏</button>
+          <button type="button" class="react-btn" data-emoji="⏳" data-phrase="reactHurry" title="Hurry">⏳</button>
+          <button type="button" class="react-btn" data-emoji="😱" data-phrase="reactOops" title="Oops">😱</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CLASSIC 2-ROW WOODEN RACK (ISTAKA) -->
+    <section id="rack-section" class="rack-section">
+      <div class="rack-toolbar">
+        <div class="rack-meters">
+          <span id="meter-seri" class="meter-pill">Seri: 0 / 101</span>
+          <span id="meter-cift" class="meter-pill">Çift: 0 / 5</span>
+          <span id="picked-discard-warning" class="warning-pill hidden" data-i18n="mustUseDiscard"></span>
+        </div>
+
+        <div class="rack-actions">
+          <button type="button" id="btn-sort-seri" class="btn btn-sm btn-wood" data-i18n="sortSeri"></button>
+          <button type="button" id="btn-sort-cift" class="btn btn-sm btn-wood" data-i18n="sortCift"></button>
+          <button type="button" id="btn-open-seri" class="btn btn-sm btn-emerald" data-i18n="openSeri"></button>
+          <button type="button" id="btn-open-cift" class="btn btn-sm btn-gold" data-i18n="openCift"></button>
+          <button type="button" id="btn-layoff-auto" class="btn btn-sm btn-emerald hidden" data-i18n="layOffBtn"></button>
+          <button type="button" id="btn-undo" class="btn btn-sm btn-wood hidden" data-i18n="undoTurn"></button>
+          <button type="button" id="btn-return-discard" class="btn btn-sm btn-wood hidden" data-i18n="returnDiscard"></button>
+          <button type="button" id="btn-discard-selected" class="btn btn-sm btn-amber hidden" data-i18n="discardBtn"></button>
+        </div>
+      </div>
+
+      <div class="wooden-rack" id="wooden-rack">
+        <div class="rack-row" id="rack-row-0"></div>
+        <div class="rack-divider"></div>
+        <div class="rack-row" id="rack-row-1"></div>
+      </div>
+    </section>
+
+    <div id="spectator-banner" class="spectator-banner hidden" data-i18n="youAreSpectator"></div>
+  </main>
+
+  <!-- CHAT DRAWER (Q39) -->
+  <aside id="chat-drawer" class="chat-drawer hidden">
+    <div class="chat-header">
+      <span data-i18n="chat"></span>
+      <button type="button" id="btn-chat-close" class="btn-icon">✕</button>
+    </div>
+    <div id="chat-messages" class="chat-messages"></div>
+    <form id="chat-form" class="chat-form">
+      <input id="chat-input" type="text" maxlength="200" autocomplete="off" />
+      <button type="submit" class="btn btn-sm btn-gold" data-i18n="send"></button>
+    </form>
+  </aside>
+
+  <!-- SCOREBOARD / ROUND-END MODAL (Q40) -->
+  <div id="scoreboard-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title"></h2>
+        <button type="button" id="btn-modal-close" class="btn-icon">✕</button>
+      </div>
+      <div id="modal-subtitle" class="modal-subtitle"></div>
+      <div id="modal-team-scores" class="team-score-cards hidden"></div>
+      <div id="modal-table-wrap" class="modal-table-wrap"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <script src="/js/i18n.js"></script>
+  <script src="/js/sound.js"></script>
+  <script src="/js/rack.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

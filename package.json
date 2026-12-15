@@ -1,0 +1,13 @@
+{
+  "name": "okey-101-local",
+  "version": "1.0.0",
+  "description": "Zero-dependency Multiplayer Okey 101 game with multi-lobby rooms, passwords, and smart AI bots",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test tests/*.test.js"
+  }
+}
