@@ -4,6 +4,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-e5b84b?style=for-the-badge)](#architecture)
 [![Languages](https://img.shields.io/badge/Languages-AZ%20%7C%20TR%20%7C%20EN%20%7C%20RU-1565c0?style=for-the-badge)](#features)
+[![Built with Antigravity](https://img.shields.io/badge/Built%20with-Antigravity%20AI-4285F4?style=for-the-badge&logo=google&logoColor=white)](#built-with-ai--antigravity)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](LICENSE)
 
 A real-time multiplayer **101 Okey** web application built with **zero external npm dependencies**—featuring a custom RFC 6455 WebSocket server, authentic Turkish café visuals, smart AI bots, password-protected lobbies, full account & ELO leaderboard system, and responsive desktop + mobile browser support.
@@ -102,6 +103,18 @@ On Windows, you can also double-click `start.bat`.
 | `ADMIN_EMAIL` | Optional | Email address granted Admin Panel privileges |
 
 *\*Without Supabase variables, the server automatically falls back to a local JSON store (`data/db.json`).*
+
+---
+
+## 🤖 Built with AI — Antigravity
+
+This project was designed, built, tested, and deployed end-to-end in collaboration with **[Antigravity](https://deepmind.google/)**, an agentic AI coding assistant developed by the **Google DeepMind** team, guided by [@FaridBairamli](https://github.com/FaridBairamli).
+
+### How Antigravity Handled This Project
+1. **Requirements-First Engineering:** Before writing code, Antigravity interviewed the project owner with **50 game-design questions** and **20 account-system questions** to lock down exact 101 Okey rules, scoring edge cases, UI layout, languages, and 100% free hosting constraints.
+2. **Zero-Dependency Full-Stack Architecture:** Engineered the complete backend and frontend using only built-in Node.js modules—including a custom RFC 6455 WebSocket server, a branch-and-bound optimal meld solver for smart AI bots, a pure-Node.js X.509 v3 TLS generator for local HTTPS, `crypto.scrypt` authentication, and a Supabase PostgREST adapter.
+3. **Automated Testing & Live Production Debugging:** Wrote automated unit and integration test suites (`node --test`), fixed real-world issues such as client/server countdown clock skew and rack overflow spacing, and diagnosed live Render deployment logs (e.g. resolving PostgreSQL `service_role` table permissions in Supabase).
+4. **End-to-End Cloud Setup:** Assisted directly in the browser to provision **Supabase** (Postgres schema & grants), configure **Brevo** (free 6-digit verification emails), create the **Google Cloud OAuth 2.0** client for Google Sign-In, wire all environment variables on **Render**, and polish this GitHub repository.
 
 ---
 
